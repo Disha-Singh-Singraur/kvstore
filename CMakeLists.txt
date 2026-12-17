@@ -11,6 +11,8 @@ add_library(kvstore_lib STATIC
     src/config.cpp
     src/logger.cpp
     src/crc32.cpp
+    src/lru.cpp
+    src/store.cpp
 )
 
 target_include_directories(kvstore_lib PUBLIC
@@ -46,4 +48,13 @@ if(KVSTORE_BUILD_TESTS)
         set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
         FetchContent_MakeAvailable(googletest)
     endif()
+
+    add_executable(kvstore_tests
+        tests/unit/test_lru.cpp
+        tests/unit/test_store.cpp
+    )
+    target_link_libraries(kvstore_tests PRIVATE kvstore_lib GTest::gtest_main)
+    target_compile_options(kvstore_tests PRIVATE -Wall -Wextra -Werror)
+    include(GoogleTest)
+    gtest_discover_tests(kvstore_tests)
 endif()
