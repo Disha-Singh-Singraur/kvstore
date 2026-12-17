@@ -13,6 +13,8 @@ add_library(kvstore_lib STATIC
     src/crc32.cpp
     src/lru.cpp
     src/store.cpp
+    src/protocol.cpp
+    src/server.cpp
 )
 
 target_include_directories(kvstore_lib PUBLIC
@@ -52,6 +54,7 @@ if(KVSTORE_BUILD_TESTS)
     add_executable(kvstore_tests
         tests/unit/test_lru.cpp
         tests/unit/test_store.cpp
+        tests/unit/test_protocol.cpp
     )
     target_link_libraries(kvstore_tests PRIVATE kvstore_lib GTest::gtest_main)
     target_compile_options(kvstore_tests PRIVATE -Wall -Wextra -Werror)
