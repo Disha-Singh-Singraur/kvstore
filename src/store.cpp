@@ -34,6 +34,47 @@ KVStore::KVStore(const Config& cfg, ClockFn clock_fn)
 
 KVStore::~KVStore() {
     stop_background();
+    if (wal_) {
+        wal_->close();
+    }
+}
+
+bool KVStore::init(std::string& err) {
+    if (!cfg_.wal_enabled) {
+        return true;
+    }
+
+    wal_ = std::make_unique<Wal>();
+    if (!wal_->open(cfg_.wal_path, cfg_.fsync_policy, err)) {
+        return false;
+    }
+
+    int64_t now = now_ms();
+    bool ok = wal_->replay([this, now](WalOp op, const std::string& key, const std::string& value, int64_t expire_ms) {
+        Shard& shard = shard_for(key);
+        std::lock_guard<std::mutex> lock(shard.mu);
+        if (op == WalOp::Del) {
+            shard.cache.remove(key);
+            shard.ttl_keys.erase(key);
+            return;
+        }
+        if (expire_ms != -1 && expire_ms <= now) {
+            shard.cache.remove(key);
+            shard.ttl_keys.erase(key);
+            return;
+        }
+        std::string evicted_key;
+        if (shard.cache.put(key, value, expire_ms, &evicted_key)) {
+            shard.ttl_keys.erase(evicted_key);
+        }
+        if (expire_ms != -1) {
+            shard.ttl_keys[key] = expire_ms;
+        } else {
+            shard.ttl_keys.erase(key);
+        }
+    }, err);
+
+    return ok;
 }
 
 int64_t KVStore::now_ms() const {
@@ -77,6 +118,7 @@ void KVStore::stop_background() {
 }
 
 void KVStore::background_loop() {
+    auto last_sync = std::chrono::steady_clock::now();
     std::unique_lock<std::mutex> lock(bg_mu_);
     while (bg_running_.load()) {
         bg_cv_.wait_for(lock, std::chrono::milliseconds(cfg_.expiry_interval_ms), [this]() {
@@ -87,8 +129,50 @@ void KVStore::background_loop() {
         }
         lock.unlock();
         run_active_expiry_once(20);
+        if (wal_) {
+            auto now = std::chrono::steady_clock::now();
+            if (cfg_.fsync_policy == FsyncPolicy::EverySec &&
+                std::chrono::duration_cast<std::chrono::milliseconds>(now - last_sync).count() >= 1000) {
+                wal_->sync();
+                last_sync = now;
+            }
+            if (wal_->file_size() >= cfg_.compact_threshold_bytes) {
+                compact_wal();
+            }
+        }
         lock.lock();
     }
+}
+
+bool KVStore::compact_wal() {
+    if (!wal_) {
+        return true;
+    }
+
+    // Lock shards 0..N-1 in ascending order first, then wal_mutex inside wal_->compact().
+    std::vector<std::unique_lock<std::mutex>> locks;
+    locks.reserve(shards_.size());
+    for (auto& shard_ptr : shards_) {
+        locks.emplace_back(shard_ptr->mu);
+    }
+
+    int64_t now = now_ms();
+    std::vector<WalEntry> live_entries;
+    for (auto& shard_ptr : shards_) {
+        std::vector<std::string> expired;
+        shard_ptr->cache.for_each([&](const LruNode& node) {
+            if (is_expired(&node, now)) {
+                expired.push_back(node.key);
+            } else {
+                live_entries.push_back(WalEntry{node.key, node.value, node.expire_at_ms});
+            }
+        });
+        for (const auto& k : expired) {
+            erase_expired_locked(*shard_ptr, k);
+        }
+    }
+
+    return wal_->compact(live_entries);
 }
 
 SetStatus KVStore::set(const std::string& key, const std::string& value, int64_t ttl_seconds) {
@@ -109,6 +193,17 @@ SetStatus KVStore::set(const std::string& key, const std::string& value, int64_t
 
     Shard& shard = shard_for(key);
     std::lock_guard<std::mutex> lock(shard.mu);
+
+    if (wal_) {
+        if (const std::string* victim = shard.cache.evict_candidate(key)) {
+            if (!wal_->append_del(*victim)) {
+                return SetStatus::IoError;
+            }
+        }
+        if (!wal_->append_set(key, value, expire_at)) {
+            return SetStatus::IoError;
+        }
+    }
 
     std::string evicted_key;
     bool evicted = shard.cache.put(key, value, expire_at, &evicted_key);
@@ -149,6 +244,12 @@ bool KVStore::del(const std::string& key) {
     Shard& shard = shard_for(key);
     std::lock_guard<std::mutex> lock(shard.mu);
 
+    if (shard.cache.peek(key) == nullptr) {
+        return false;
+    }
+    if (wal_ && !wal_->append_del(key)) {
+        return false;
+    }
     bool removed = shard.cache.remove(key);
     shard.ttl_keys.erase(key);
     return removed;

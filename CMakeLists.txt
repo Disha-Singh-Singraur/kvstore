@@ -12,6 +12,7 @@ add_library(kvstore_lib STATIC
     src/logger.cpp
     src/crc32.cpp
     src/lru.cpp
+    src/wal.cpp
     src/store.cpp
     src/protocol.cpp
     src/server.cpp
@@ -53,6 +54,7 @@ if(KVSTORE_BUILD_TESTS)
 
     add_executable(kvstore_tests
         tests/unit/test_lru.cpp
+        tests/unit/test_wal.cpp
         tests/unit/test_store.cpp
         tests/unit/test_protocol.cpp
     )

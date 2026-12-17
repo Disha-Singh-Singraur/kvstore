@@ -2,6 +2,7 @@
 
 #include "kvstore/config.hpp"
 #include "kvstore/lru.hpp"
+#include "kvstore/wal.hpp"
 
 #include <atomic>
 #include <condition_variable>
@@ -46,8 +47,10 @@ public:
     KVStore(const KVStore&) = delete;
     KVStore& operator=(const KVStore&) = delete;
 
+    bool init(std::string& err);
     void start_background();
     void stop_background();
+    bool compact_wal();
 
     SetStatus set(const std::string& key, const std::string& value, int64_t ttl_seconds = -1);
     std::optional<std::string> get(const std::string& key);
@@ -77,6 +80,7 @@ private:
     ClockFn clock_fn_;
     int64_t start_time_ms_ = 0;
     std::vector<std::unique_ptr<Shard>> shards_;
+    std::unique_ptr<Wal> wal_;
 
     std::atomic<uint64_t> hits_{0};
     std::atomic<uint64_t> misses_{0};

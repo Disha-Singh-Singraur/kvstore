@@ -120,4 +120,14 @@ bool LruCache::remove(const std::string& key) {
     return true;
 }
 
+const std::string* LruCache::evict_candidate(const std::string& incoming_key) const {
+    if (capacity_ == 0 || index_.size() < capacity_ || tail_ == nullptr) {
+        return nullptr;
+    }
+    if (index_.find(incoming_key) != index_.end()) {
+        return nullptr;
+    }
+    return &tail_->key;
+}
+
 }  // namespace kvstore

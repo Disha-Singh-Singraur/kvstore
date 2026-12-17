@@ -38,6 +38,10 @@ int main(int argc, char* argv[]) {
     kvstore::Logger::instance().set_level(cfg.log_level);
 
     kvstore::KVStore store(cfg);
+    if (!store.init(err)) {
+        kvstore::Logger::instance().error("store init failed: " + err);
+        return 1;
+    }
     kvstore::TcpServer server(store, cfg);
     g_server = &server;
 

@@ -34,6 +34,7 @@ public:
              std::string* evicted_key = nullptr);
 
     bool remove(const std::string& key);
+    const std::string* evict_candidate(const std::string& incoming_key) const;
 
     std::size_t size() const { return index_.size(); }
     std::size_t capacity() const { return capacity_; }
