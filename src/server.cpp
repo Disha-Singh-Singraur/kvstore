@@ -212,16 +212,12 @@ void TcpServer::run() {
     }
 }
 
-void TcpServer::stop() {
-    bool expected = true;
-    if (!running_.compare_exchange_strong(expected, false)) {
-        if (listen_fd_ >= 0) {
-            close_socket_fd(listen_fd_);
-            listen_fd_ = -1;
-        }
-        return;
-    }
+void TcpServer::request_stop() {
+    running_.store(false);
+}
 
+void TcpServer::stop() {
+    running_.store(false);
     if (listen_fd_ >= 0) {
         close_socket_fd(listen_fd_);
         listen_fd_ = -1;

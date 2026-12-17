@@ -21,6 +21,7 @@ public:
 
     bool start();
     void run();
+    void request_stop();
     void stop();
 
     uint16_t bound_port() const { return bound_port_; }

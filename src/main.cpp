@@ -10,13 +10,9 @@
 
 namespace {
 std::atomic<bool> g_shutdown{false};
-kvstore::TcpServer* g_server = nullptr;
 
 void handle_signal(int /*sig*/) {
     g_shutdown.store(true);
-    if (g_server != nullptr) {
-        // stop() is called from main after run() exits; setting g_shutdown wakes up via watcher.
-    }
 }
 }  // namespace
 
@@ -43,7 +39,6 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     kvstore::TcpServer server(store, cfg);
-    g_server = &server;
 
     std::signal(SIGINT, handle_signal);
     std::signal(SIGTERM, handle_signal);
@@ -58,7 +53,7 @@ int main(int argc, char* argv[]) {
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
         kvstore::Logger::instance().info("shutdown signal received, stopping server");
-        server.stop();
+        server.request_stop();
     });
 
     server.run();

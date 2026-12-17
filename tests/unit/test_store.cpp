@@ -2,6 +2,8 @@
 #include "kvstore/store.hpp"
 
 #include <atomic>
+#include <thread>
+#include <vector>
 
 using kvstore::Config;
 using kvstore::KVStore;
@@ -77,4 +79,36 @@ TEST(KVStoreTest, PrefixKeysAndEviction) {
     auto item_keys = store.keys("item:");
     ASSERT_EQ(item_keys.size(), 1u);
     EXPECT_EQ(item_keys[0], "item:1");
+}
+
+TEST(KVStoreTest, ShardedConcurrentAccess) {
+    Config cfg;
+    cfg.lock_mode = LockMode::Sharded;
+    cfg.num_shards = 16;
+    cfg.max_keys = 10000;
+    cfg.wal_enabled = false;
+
+    KVStore store(cfg);
+    store.start_background();
+
+    std::vector<std::thread> threads;
+    for (int t = 0; t < 8; ++t) {
+        threads.emplace_back([&, t]() {
+            for (int i = 0; i < 500; ++i) {
+                std::string k = "t" + std::to_string(t) + "_k" + std::to_string(i % 100);
+                store.set(k, "val_" + std::to_string(i), (i % 5 == 0) ? 1 : -1);
+                store.get(k);
+                if (i % 10 == 0) {
+                    store.del(k);
+                }
+            }
+        });
+    }
+    for (auto& th : threads) {
+        th.join();
+    }
+
+    auto st = store.stats();
+    EXPECT_GT(st.hits + st.misses, 0u);
+    store.stop_background();
 }
